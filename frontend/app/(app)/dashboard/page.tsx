@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Spinner } from "@/components/spinner";
 import { ApiError, quizzesApi, roomsApi } from "@/lib/api";
+import { DEMO_QUIZ } from "@/lib/demo-quiz";
 import type { QuizSummary } from "@/lib/types";
 import {
   cardClass,
@@ -26,6 +27,8 @@ export default function DashboardPage() {
   const [description, setDescription] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
@@ -97,6 +100,27 @@ export default function DashboardPage() {
         error instanceof ApiError ? error.message : "สร้างควิซไม่สำเร็จ",
       );
       setCreating(false);
+    }
+  }
+
+  async function handleDemo() {
+    setDemoLoading(true);
+    setDemoError(null);
+    try {
+      // Create both the sample quiz and a lobby so the host lands straight in
+      // a room they can play from another tab.
+      const quiz = await quizzesApi.create(DEMO_QUIZ);
+      const room = await roomsApi.create(quiz.id);
+      router.push(`/host/rooms/${room.code}`);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setDemoError(
+        error instanceof ApiError ? error.message : "เปิดห้องเดโมไม่สำเร็จ",
+      );
+      setDemoLoading(false);
     }
   }
 
@@ -279,15 +303,32 @@ export default function DashboardPage() {
             ยังไม่มีควิซเลย
           </p>
           <p className="max-w-sm text-sm text-slate-400">
-            เริ่มจากสร้างควิซแรกของคุณ แล้วค่อยเพิ่มคำถามและตัวเลือกทีหลังได้
+            เริ่มจากสร้างควิซแรกของคุณ หรือกดลองเล่นด้วยควิซตัวอย่างเพื่อดูระบบจริง
           </p>
-          <button
-            type="button"
-            className={primaryButtonClass}
-            onClick={() => setCreateOpen(true)}
-          >
-            สร้างควิซใหม่
-          </button>
+          <div className="mt-2 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              className={primaryButtonClass}
+              onClick={handleDemo}
+              disabled={demoLoading}
+            >
+              {demoLoading ? <Spinner className="size-4" /> : null}
+              ลองเล่นด้วยควิซตัวอย่าง
+            </button>
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={() => setCreateOpen(true)}
+              disabled={demoLoading}
+            >
+              สร้างควิซใหม่
+            </button>
+          </div>
+          {demoError ? (
+            <p className="mt-2 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+              {demoError}
+            </p>
+          ) : null}
         </div>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2">

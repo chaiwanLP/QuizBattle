@@ -367,6 +367,14 @@ function LobbyView({
               {copied === "link" ? "คัดลอกแล้ว ✓" : "คัดลอกลิงก์เชิญ"}
             </button>
           </div>
+          <a
+            href={`/join?code=${room.code}`}
+            target="_blank"
+            rel="noreferrer"
+            className={`${secondaryButtonClass} mt-2 px-3 py-1.5 text-xs`}
+          >
+            เปิดหน้าเล่นในแท็บใหม่ ↗
+          </a>
         </div>
 
         <button

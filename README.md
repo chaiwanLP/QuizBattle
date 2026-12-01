@@ -186,6 +186,10 @@ The app runs at `http://localhost:3001` (the port is pinned in
    for 7 days.
 5. Press **เริ่มเกม** on a quiz in the dashboard to open a room. The host screen
    shows the 6-digit PIN and updates the player list live.
+   No quiz yet? Press **ลองเล่นด้วยควิซตัวอย่าง** on the empty dashboard to
+   create a 3-question demo quiz and a room in one go, then use
+   **เปิดหน้าเล่นในแท็บใหม่** in the lobby to join as a player from the same
+   machine.
 6. Players open `http://localhost:3001/join`, enter the PIN and a nickname — no
    account needed. They can also open the invite link, which prefills the PIN.
 7. Closing the room (host screen) removes it from Redis and sends everyone back
