@@ -75,7 +75,7 @@ QuizBattle/
 │       ├── auth/         # Host register/login, JWT cookie guard
 │       ├── users/        # User lookups + email normalization
 │       ├── quizzes/      # Quiz/question/option CRUD
-│       ├── rooms/        # Room codes, lobby state, socket.io gateway
+│       ├── rooms/        # Room codes, game state, scoring, socket.io gateway
 │       ├── health/       # GET /health (Postgres + Redis)
 │       ├── prisma/       # PrismaService (driver adapter)
 │       ├── redis/        # RedisService (shared ioredis client)
@@ -234,10 +234,23 @@ A room lives only in Redis and expires after 2 hours without activity. Codes are
 and a host may keep several rooms open at once. Lobbies hold up to 200 players;
 nicknames are trimmed, whitespace-collapsed and limited to 20 characters.
 
-When a player's socket drops, their seat is removed — but only if that seat still
-belongs to the socket that just disconnected. A reload therefore reclaims the
-same seat (same player id) instead of leaving a ghost, and if the seat is already
-gone the client joins again with the same nickname.
+Rooms move through `lobby → playing → finished`. While playing, the quiz is
+copied into Redis (including the answer key), each question has a server-side
+`endsAt`, and answers are accepted only inside that window. The host loads the
+questions into Redis at game start, so editing a quiz mid-game cannot change a
+running game. The full game state, scores and per-question answers also live in
+Redis and disappear with the room; PostgreSQL is untouched until Phase 4.
+
+Scoring is speed-based: a correct answer is worth 500–1000 points (1000 for an
+instant answer, 500 at the buzzer, linear in between) and a wrong answer is
+worth zero. The server, not the browser, decides the points and rejects a
+second answer to the same question.
+
+When a player's socket drops in the lobby, their seat is removed — but only if
+that seat still belongs to the socket that just disconnected. During a game the
+seat is kept and only detached, so a reload or network blip can rejoin with the
+same player id and score. An explicit "leave" always removes the seat. If a
+lobby seat is already gone, the client joins again with the same nickname.
 
 ### Socket events
 
@@ -248,19 +261,32 @@ browser so a reload can rejoin.
 
 | Direction | Event | Payload | Description |
 |---|---|---|---|
-| client → server | `room:join` | `{ code, nickname }` | Join a lobby (ack returns `playerId` + room) |
+| client → server | `room:join` | `{ code, nickname }` | Join a lobby (ack returns `playerId`, room, game, answered option) |
 | client → server | `room:rejoin` | `{ code, playerId }` | Rejoin after a reconnect or reload |
-| client → server | `room:leave` | — | Leave the lobby |
-| client → server | `host:join` | `{ code }` | Host joins their own lobby |
-| client → server | `host:close` | `{ code }` | Host closes the room |
-| server → client | `room:state` | `RoomState` | Full lobby snapshot, broadcast on every change |
+| client → server | `room:leave` | — | Leave the room (removes the seat, even mid-game) |
+| client → server | `host:join` | `{ code }` | Host joins their own room; ack restores the game state |
+| client → server | `host:start` | `{ code }` | Load the quiz and open question 1 |
+| client → server | `host:next` | `{ code }` | Reveal now, then move to the next question or finish |
+| client → server | `host:close` | `{ code }` | Close the room and clear its game keys |
+| client → server | `game:answer` | `{ optionId }` | Submit one answer for the open question |
+| server → client | `room:state` | `RoomState` | Full lobby snapshot, broadcast on every lobby change |
 | server → client | `room:closed` | `{ code }` | Room was closed by the host |
+| server → client | `game:state` | `GameState` | Question opened/revealed, or final standings |
+| server → client | `game:progress` | `{ answered, playerCount }` | Live "answered so far" counter |
+
+`GameState.status` is `question | result | finished`. A question payload never
+contains the correct option; it is only added to `result` after the buzzer or
+when the host reveals early. The server also reveals automatically at `endsAt`,
+so the game keeps moving even if the host's browser disconnects.
 
 Every client event answers through an ack callback: `{ ok: true, ... }` or
 `{ ok: false, code, error }` — `code` is machine-readable
-(`room-not-found`, `player-not-found`, `room-full`, …) and `error` is already
-translated for the UI. Room events are scoped to the `room:{code}` channel and
-fanned out through the Redis adapter, so the gateway scales horizontally.
+(`room-not-found`, `player-not-found`, `room-full`, `already-answered`,
+`answer-too-late`, …) and `error` is already translated for the UI. Room events
+are scoped to the `room:{code}` channel and fanned out through the Redis
+adapter, so the gateway scales horizontally. Question timers are per-instance,
+which is enough for a single backend process; running several instances would
+need a shared scheduler.
 
 CSRF protection is enabled in Nest and trusts the origins listed in
 `CORS_ORIGINS`; state-changing requests from any other origin are rejected.
@@ -297,7 +323,7 @@ NEXT_PUBLIC_API_URL=http://localhost:3000
 - [x] Infrastructure foundation: env validation, Prisma + migrations, Redis client, health checks
 - [x] **Phase 1:** Auth for hosts, Quiz and Question CRUD
 - [x] **Phase 2:** Create room, join room, live lobby
-- [ ] **Phase 3:** Gameplay, timer, scoring, live leaderboard
+- [x] **Phase 3:** Gameplay, server timer, speed-based scoring, live leaderboard
 - [ ] **Phase 4:** Save results to PostgreSQL, game history, reconnect
 - [ ] Polish: animations, sounds, themes
 - [ ] Deploy

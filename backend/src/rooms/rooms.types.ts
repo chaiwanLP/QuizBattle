@@ -1,5 +1,6 @@
-/** Phase 2 only has lobbies; Phase 3 adds "playing" and "finished". */
-export type RoomStatus = 'lobby';
+import type { GameState } from './game.types';
+
+export type RoomStatus = 'lobby' | 'playing' | 'finished';
 
 export interface RoomPlayer {
   id: string;
@@ -44,6 +45,10 @@ export type RoomErrorCode =
   | 'player-not-found'
   | 'room-full'
   | 'not-accepting-players'
+  | 'not-playing'
+  | 'already-answered'
+  | 'answer-too-late'
+  | 'invalid-option'
   | 'unknown';
 
 export interface RoomFailure {
@@ -53,9 +58,23 @@ export interface RoomFailure {
 }
 
 export type RoomResult =
-  | { ok: true; playerId: string; room: RoomState }
+  | {
+      ok: true;
+      playerId: string;
+      room: RoomState;
+      game: GameState | null;
+      answeredOptionId: string | null;
+    }
   | RoomFailure;
 
-export type HostRoomResult = { ok: true; room: RoomState } | RoomFailure;
+export type HostRoomResult =
+  | { ok: true; room: RoomState; game: GameState | null }
+  | RoomFailure;
+
+export type GameStateResult = { ok: true; game: GameState } | RoomFailure;
+
+export type AnswerResult =
+  | { ok: true; answered: number; playerCount: number; score: number }
+  | RoomFailure;
 
 export type CloseRoomResult = { ok: true } | RoomFailure;

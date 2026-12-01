@@ -33,3 +33,8 @@ export const hostRoomSchema = z.object({
   code: roomCodeSchema,
 });
 export type HostRoomInput = z.infer<typeof hostRoomSchema>;
+
+export const answerSchema = z.object({
+  optionId: z.uuid(),
+});
+export type AnswerInput = z.infer<typeof answerSchema>;

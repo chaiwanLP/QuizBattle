@@ -46,13 +46,57 @@ export interface RoomPlayer {
   joinedAt: string;
 }
 
+export type RoomStatus = "lobby" | "playing" | "finished";
+
 export interface RoomState {
   code: string;
-  status: "lobby";
+  status: RoomStatus;
   quizId: string;
   quizTitle: string;
   questionCount: number;
   hostName: string;
   createdAt: string;
   players: RoomPlayer[];
+}
+
+export type GameStatus = "question" | "result" | "finished";
+
+export interface GameOption {
+  id: string;
+  text: string;
+}
+
+export interface GameQuestion {
+  id: string;
+  text: string;
+  index: number;
+  total: number;
+  timeLimitSec: number;
+  startedAt: string;
+  endsAt: string;
+  options: GameOption[];
+}
+
+export interface LeaderboardEntry {
+  playerId: string;
+  nickname: string;
+  score: number;
+  /** Points earned from the question that was just revealed. */
+  gained: number;
+}
+
+export interface GameResult {
+  correctOptionId: string;
+  counts: Record<string, number>;
+  answered: number;
+  leaderboard: LeaderboardEntry[];
+}
+
+export interface GameState {
+  status: GameStatus;
+  question: GameQuestion | null;
+  result: GameResult | null;
+  leaderboard: LeaderboardEntry[] | null;
+  playerCount: number;
+  answered: number;
 }

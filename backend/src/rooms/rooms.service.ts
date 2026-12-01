@@ -12,23 +12,17 @@ import {
   MAX_PLAYERS_PER_ROOM,
   ROOM_TTL_SECONDS,
 } from './rooms.constants';
+import { playersKey, roomKey } from './rooms.keys';
 import type {
   RoomPlayer,
   RoomRecord,
   RoomState,
+  RoomStatus,
   StoredPlayer,
 } from './rooms.types';
 import { createRoomCode, normalizeNickname } from './rooms.utils';
 
 const CODE_ATTEMPTS = 20;
-
-function roomKey(code: string): string {
-  return `room:${code}`;
-}
-
-function playersKey(code: string): string {
-  return `room:${code}:players`;
-}
 
 /** Drops the internal socket id before a player leaves the server. */
 function toPublicPlayer(player: StoredPlayer): RoomPlayer {
@@ -156,6 +150,11 @@ export class RoomsService {
     return toRoomState(record, await this.listPlayers(code));
   }
 
+  async setStatus(code: string, status: RoomStatus): Promise<void> {
+    await this.redis.connection.hset(roomKey(code), 'status', status);
+    await this.refreshTtl(code);
+  }
+
   async listPlayers(code: string): Promise<RoomPlayer[]> {
     const values = await this.redis.connection.hvals(playersKey(code));
 
@@ -164,6 +163,11 @@ export class RoomsService {
       .filter((player): player is StoredPlayer => player !== null)
       .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))
       .map(toPublicPlayer);
+  }
+
+  async getPlayer(code: string, playerId: string): Promise<StoredPlayer | null> {
+    const value = await this.redis.connection.hget(playersKey(code), playerId);
+    return value ? parseStoredPlayer(value) : null;
   }
 
   async addPlayer(
@@ -237,12 +241,17 @@ export class RoomsService {
   /**
    * Removes a seat, but only while it still belongs to `socketId`. Without
    * that check, a stale disconnect would delete a seat that was just reclaimed
-   * after a reload. Returns null when nothing changed.
+   * after a reload. Returns null when nothing visible changed.
+   *
+   * Once the game starts, a dropped connection only detaches the socket so the
+   * player can rejoin with their score intact. An explicit leave (`force`)
+   * removes the seat at any time.
    */
   async removePlayer(
     code: string,
     playerId: string,
     socketId: string,
+    force = false,
   ): Promise<RoomState | null> {
     const record = await this.getRecord(code);
     if (!record) return null;
@@ -252,6 +261,17 @@ export class RoomsService {
 
     const stored = parseStoredPlayer(value);
     if (!stored || (stored.socketId && stored.socketId !== socketId)) {
+      return null;
+    }
+
+    if (!force && record.status !== 'lobby') {
+      delete stored.socketId;
+      await this.redis.connection.hset(
+        playersKey(code),
+        playerId,
+        JSON.stringify(stored),
+      );
+      await this.refreshTtl(code);
       return null;
     }
 
@@ -267,6 +287,11 @@ export class RoomsService {
 
     await this.redis.connection.del(roomKey(code), playersKey(code));
     return true;
+  }
+
+  /** Keeps an active room from expiring while something is happening in it. */
+  async touch(code: string): Promise<void> {
+    await this.refreshTtl(code);
   }
 
   private async requireRecord(code: string): Promise<RoomRecord> {
